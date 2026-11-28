@@ -71,6 +71,7 @@ export async function report(values, groups, media, rows, chart, fits, setupPhot
   page();
   write('自由落體探究歷程',57,true);
   write('班級　' + (values.classroom || '尚未填寫') + '　｜　座號或組別　' + (values.group || '尚未填寫'));
+  write('姓名　' + (values.studentName?.trim() || '尚未填寫'));
   write('匯出日期　' + new Date().toLocaleDateString('zh-TW'));
   section('第一階段｜觀察下落');
   fields([...groups.observe,['verdict','你的判斷'],...groups.conclusion]);
