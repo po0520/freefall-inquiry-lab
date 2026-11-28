@@ -4,3 +4,4 @@
 .submission-link{display:block;color:var(--green);font-weight:700;overflow-wrap:anywhere}
 
 @media(max-width:560px){.identity{flex-wrap:wrap}.identity label{flex:1 1 40%;min-width:0}}
+.timing-table{margin-bottom:24px}.timing-table table{min-width:510px}.timing-table th[scope=row]{text-align:center}.timing-table .hint{margin:.4rem 0}#timing-next:disabled{cursor:default}

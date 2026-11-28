@@ -49,11 +49,12 @@ export function describe(key, model) {
   return label + '｜s = ' + eq + '　R² = ' + number(model.r2);
 }
 
-export function draw(canvas, points, fits, selection) {
+export function draw(canvas, points, fits, selection, extraPoints = []) {
   const ctx = canvas.getContext('2d');
   const { width, height } = canvas;
   const left = 86, right = width - 24, top = 24, bottom = height - 69;
-  const xMax = Math.max(0, ...points.map(p => p[0])) || 1;
+  const allPoints = [...points,...extraPoints];
+  const xMax = Math.max(0, ...allPoints.map(p => p[0])) || 1;
   const series = [['linear','#9a4b23'], ['quadratic','#2562a2']]
     .filter(([key]) => fits[key] && (selection === 'both' || selection === key))
     .map(([key,color]) => ({color, data: Array.from({length: 81}, (_, i) => {
@@ -61,7 +62,7 @@ export function draw(canvas, points, fits, selection) {
       const x = first + (xMax - first) * i / 80;
       return [x, fits[key].predict(x)];
     })}));
-  const ys = [...points, ...series.flatMap(line => line.data)].map(p => p[1]);
+  const ys = [...allPoints, ...series.flatMap(line => line.data)].map(p => p[1]);
   const yMin = Math.min(0, ...ys), yMax = Math.max(0, ...ys);
   const range = yMax - yMin || 1;
   const X = x => left + x / xMax * (right - left);
@@ -89,7 +90,11 @@ export function draw(canvas, points, fits, selection) {
   for (const [x,y] of points) {
     ctx.fillStyle = '#14623f'; ctx.beginPath(); ctx.arc(X(x),Y(y),5.5,0,Math.PI*2); ctx.fill();
   }
-  if (!points.length) {
+  for (const [x,y] of extraPoints) {
+    ctx.strokeStyle = '#8c3c94'; ctx.lineWidth = 2;
+    ctx.strokeRect(X(x)-6,Y(y)-6,12,12);
+  }
+  if (!allPoints.length) {
     ctx.fillStyle = '#496256'; ctx.fillText('輸入時間與距離後顯示測量點', (left + right) / 2, (top + bottom) / 2);
   }
 }

@@ -1,12 +1,15 @@
 import { analyze, describe, draw, number } from './math.js';
 import { gravityResult, gravityValue, gravitySummary, minimumTrials } from './gravity.js';
+import { timingMethods, timingResults, compareTimings, minimumTimingTrials } from './timing.js';
 import { report } from './pdf.js';
 import { submissionForm, submissionReady } from './config.js';
 
 const groups = {
   observe: [['prediction','你的預測與理由'],['method','你打算測量什麼？怎麼測量與比較？'],['criteria','哪些結果會支持你的判斷？']],
   conclusion: [['evidence','哪張圖片、哪一段影片或哪組數據支持你的判斷？'],['conclusion','根據你的證據，寫下觀察與結論。']],
-  'analysis-fields': [['reason','我選擇此圖形的理由是什麼？請引用散佈圖、偏離情形或 R² 說明。'],['consensus','在選擇過程中，同學是否有其他想法？你們如何取得共識？'],['acceleration','加速度估計（m/s²）。若採用二次函數，寫出 2A 的計算。']],
+  'manual-observation': [['manualObservation','觀察紀錄：如何判斷開始和停止？按碼錶時遇到什麼困難？']],
+  'acoustic-observation': [['acousticObservation','觀察紀錄：哪兩個聲音觸發計時？有沒有漏測或誤觸？']],
+  'analysis-fields': [['reason','兩種碼錶各適合哪種圖形？請引用散佈點、偏離情形或 R² 說明。'],['consensus','在選擇過程中，同學是否有其他想法？你們如何取得共識？'],['timingReflection','在相同高度下，兩種碼錶量出的時間和分散程度有什麼差異？這些差異可能怎麼產生？']],
   ai: [['idea','問 AI 之前，你原本想怎麼測？最不確定的是哪一步？'],['prompt','貼上你第一次問 AI 時使用的完整提示詞。'],['followup','貼上一次追問，並說明想釐清什麼。'],['feedback','貼上或摘錄最有影響的一段 AI 回饋。'],['decision','你採用或修改了哪項建議？為什麼？'],['verify','你怎麼驗證 AI 的建議？若用聲學碼錶，哪兩個聲音對應物體釋放和落地？']],
   procedure: [['procedure','器材配置與實驗步驟']],
   experiment: [['calculation','說明量測結果與納入或排除試次的理由。'],['error','可能的誤差與改進方式']]
@@ -28,6 +31,14 @@ draft.gravityRows ??= Array.from({length:minimumTrials}, emptyTrial);
 for (const [key, label] of [['trials','先前填寫的量測紀錄'],['gravity','先前填寫的 g 值']]) {
   if (draft.values[key]?.trim()) groups.experiment.push([key,label]);
 }
+if (draft.values.acceleration?.trim()) {
+  groups['analysis-fields'].push(['acceleration','先前填寫的加速度估計']);
+}
+draft.timingRows ??= {manual:draft.rows ?? [],acoustic:[]};
+for (const rows of Object.values(draft.timingRows)) {
+  while (rows.length < minimumTimingTrials) rows.push(['','','',false]);
+}
+draft.timingView ??= 'manual';
 function save() {
   try { localStorage.setItem(storageKey, JSON.stringify(draft)); }
   catch { $('save').textContent = '這台裝置無法儲存草稿，請先匯出報告。'; }
@@ -228,53 +239,105 @@ $('add-gravity').onclick = () => {
 };
 showGravityRows();
 
-if (!draft.rows.length) draft.rows = [['',''],['',''],['','']];
-function showRows() {
-  $('data').replaceChildren();
-  draft.rows.forEach((row, index) => {
-    const tr = create('tr');
-    row.forEach((value, col) => {
-      const td = create('td'), input = create('input');
-      input.type = 'number'; input.step = 'any'; input.min = '0'; input.inputMode = 'decimal';
-      input.setAttribute('aria-label', '第 ' + (index + 1) + ' 筆' + (col === 0 ? '時間（秒）' : '距離（公尺）'));
-      input.value = value;
-      input.addEventListener('input', () => {
-        row[col] = input.value;
+const timingTables = {};
+for (const [key,{label}] of Object.entries(timingMethods)) {
+  const container = $(key + '-table');
+  container.className = 'timing-table';
+  const scroll = create('div');
+  scroll.className = 'trial-scroll';
+  const table = create('table'), header = table.createTHead().insertRow();
+  const columns = ['試次','時間（秒）','距離（公尺）','觀察／排除原因','排除',''];
+  for (const caption of columns) {
+    const th = create('th',caption);
+    th.scope = 'col';
+    header.append(th);
+  }
+  const body = table.createTBody();
+  scroll.append(table);
+  const progress = create('p');
+  progress.className = 'hint';
+  progress.setAttribute('aria-live','polite');
+  const add = create('button','＋ 新增試次');
+  add.onclick = () => {
+    draft.timingRows[key].push(['','','',false]);
+    save();
+    showTimingRows(key);
+    body.lastElementChild.querySelector('input').focus();
+  };
+  container.append(scroll,add,progress);
+  timingTables[key] = {body,progress,label};
+}
+
+function showTimingRows(key) {
+  const {body,label} = timingTables[key];
+  const rows = draft.timingRows[key];
+  body.replaceChildren();
+  rows.forEach((row,index) => {
+    const tr = body.insertRow(), th = create('th',String(index+1));
+    th.scope = 'row';
+    tr.append(th);
+    const definitions = [['number','時間（秒）'],['number','距離（公尺）'],['text','觀察或排除原因'],['checkbox','排除']];
+    definitions.forEach(([type,caption],col) => {
+      const input = create('input');
+      input.type = type;
+      input.setAttribute('aria-label',label + '第 ' + (index+1) + ' 次 ' + caption);
+      if (type === 'number') {
+        input.step = 'any';
+        input.min = '0';
+        input.inputMode = 'decimal';
+      }
+      if (type === 'checkbox') input.checked = Boolean(row[col]);
+      else input.value = row[col] ?? '';
+      input.oninput = () => {
+        row[col] = type === 'checkbox' ? input.checked : input.value;
         save();
-        refresh();
-      });
-      td.append(input); tr.append(td);
+        refreshTiming();
+      };
+      tr.insertCell().append(input);
     });
-    const action = create('td'), remove = create('button','×');
-    remove.setAttribute('aria-label','刪除第 ' + (index + 1) + ' 筆測量');
+    const remove = create('button','×');
+    remove.setAttribute('aria-label','刪除' + label + '第 ' + (index+1) + ' 次試測');
     remove.onclick = () => {
-      draft.rows.splice(index, 1); save(); showRows(); refresh();
+      rows.splice(index,1);
+      save();
+      showTimingRows(key);
+      refreshTiming();
     };
-    action.append(remove); tr.append(action); $('data').append(tr);
+    tr.insertCell().append(remove);
   });
 }
-function results() {
-  const points = draft.rows.filter(row => row.every(v => v !== '' && Number.isFinite(+v) && +v >= 0)).map(row => row.map(Number));
-  return { points, fits: analyze(points) };
-}
-function refresh() {
-  const {points,fits} = results();
-  draw($('chart'), points, fits, draft.fit);
-  const incomplete = draft.rows.filter(row => row.some(v => v !== '') && !row.every(v => v !== '' && Number.isFinite(+v) && +v >= 0)).length;
+
+function refreshTiming() {
+  const results = timingResults(draft.timingRows);
+  const comparing = draft.timingView === 'comparison';
+  const {points,fits} = comparing ? results.manual : results[draft.timingView];
+  $('fit-control').hidden = comparing;
+  draw($('chart'),points,comparing ? {} : fits,draft.fit,comparing ? results.acoustic.points : []);
   const models = draft.fit === 'both' ? ['linear','quadratic'] : [draft.fit];
-  const notes = ['有效測量點 ' + points.length + ' 筆' + (incomplete ? '。另有 ' + incomplete + ' 筆未填完整或有負值。' : ''),
+  const notes = comparing ? ['綠色圓點：傳統碼錶　紫色方框：聲學碼錶'] : [
     '皮爾森相關係數 r（時間與距離） = ' + number(fits.r),
-    ...models.map(key => describe(key, fits[key]))];
-  if (points.length === 3 && fits.quadratic) notes.push('三個相異時間就能決定一條二次曲線，請多量幾筆再比較。');
-  $('stats').replaceChildren(...notes.map(note => create('p', note)));
+    ...models.map(key => describe(key,fits[key]))
+  ];
+  $('stats').replaceChildren(...notes.map(note => create('p',note)));
+  const comparison = compareTimings(results);
+  $('timing-comparison').replaceChildren(...(comparison.length ? comparison :
+    ['兩組在同一高度都有有效數據時，這裡會顯示各自的平均時間與量測範圍。'])
+    .map(note => create('p',note)));
+  const missing = [];
+  for (const [key,{progress,label}] of Object.entries(timingTables)) {
+    const count = results[key].points.length;
+    progress.textContent = '有效試次 ' + count + ' 次／至少 ' + minimumTimingTrials + ' 次';
+    if (count < minimumTimingTrials) missing.push(label + '還需 ' + (minimumTimingTrials-count) + ' 次');
+  }
+  $('timing-next').disabled = missing.length > 0;
+  $('timing-progress').textContent = missing.length ? missing.join('、') + '有效量測。' : '兩種碼錶均已完成至少五次有效量測。';
 }
-$('add').onclick = () => {
-  draft.rows.push(['','']); save(); showRows(); refresh();
-  $('data').lastElementChild.querySelector('input').focus();
-};
 $('fit').value = draft.fit;
-$('fit').onchange = event => { draft.fit = event.target.value; save(); refresh(); };
-showRows(); refresh();
+$('fit').onchange = event => { draft.fit = event.target.value; save(); refreshTiming(); };
+$('timing-view').value = draft.timingView;
+$('timing-view').onchange = event => { draft.timingView = event.target.value; save(); refreshTiming(); };
+Object.keys(timingMethods).forEach(showTimingRows);
+refreshTiming();
 
 $('download').onclick = async () => {
   const button = $('download');
@@ -282,12 +345,18 @@ $('download').onclick = async () => {
   $('pdf-status').textContent = '正在產生 PDF…';
   try {
     await mediaReady;
-    const {points,fits} = results();
-    const chart = create('canvas');
-    chart.width = 760; chart.height = 450;
-    draw(chart,points,fits,'both');
+    const timings = timingResults(draft.timingRows);
+    const makeChart = (points,fits,extraPoints) => {
+      const chart = create('canvas');
+      chart.width = 760; chart.height = 450;
+      draw(chart,points,fits,'both',extraPoints);
+      return chart;
+    };
+    const charts = Object.fromEntries(Object.entries(timings).map(([key,{points,fits}]) =>
+      [key,makeChart(points,fits)]));
+    const comparisonChart = makeChart(timings.manual.points,{},timings.acoustic.points);
     const values = {...draft.values};
-    const file = await report(values, groups, media, draft.rows, chart, fits, setupPhoto, gravityResult(draft.gravityRows));
+    const file = await report(values, groups, media, timings, charts, comparisonChart, setupPhoto, gravityResult(draft.gravityRows));
     const name = [values.classroom,values.group,'自由落體探究'].filter(Boolean).join('－').replace(/[\\/:*?"<>|]/g,'_');
     const url = URL.createObjectURL(file);
     const anchor = create('a');

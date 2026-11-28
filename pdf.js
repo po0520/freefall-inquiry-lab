@@ -1,7 +1,8 @@
+import { compareTimings, timingMethods, minimumTimingTrials } from './timing.js';
 import { gravitySummary, gravityValue } from './gravity.js';
 import { describe, number } from './math.js';
 
-export async function report(values, groups, media, rows, chart, fits, setupPhoto, gravity) {
+export async function report(values, groups, media, timings, charts, comparisonChart, setupPhoto, gravity) {
   const W = 1190, H = 1684, margin = 96;
   const pages = [];
   const font = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';
@@ -83,18 +84,37 @@ export async function report(values, groups, media, rows, chart, fits, setupPhot
       write('影片證據。關鍵片段請參照上方證據說明。',27);
     }
   }
-  section('第二階段｜分析數據');
-  write('測量原始數據　時間 t（秒）　下落距離 s（公尺）',29,true);
-  const entries = rows.filter(row => row.some(value => value !== ''));
-  if (!entries.length) write('尚未填寫');
-  entries.forEach(([t,s],i) => write((i+1) + '　｜　' + (t || '尚未填寫') + '　｜　' + (s || '尚未填寫'),27));
-  figure(chart,chart.width,chart.height);
-  write('橘色：一次函數　藍色：二次函數　綠點：測量值',27);
-  write('皮爾森相關係數 r = ' + number(fits.r));
-  write(describe('linear',fits.linear));
-  write(describe('quadratic',fits.quadratic));
-  y += 12;
-  fields([['model','我選擇的模型'],...groups['analysis-fields']]);
+  section('第二階段｜比較兩種碼錶');
+  for (const [key,{label}] of Object.entries(timingMethods)) {
+    room(140);
+    write(label,34,true);
+    fields(groups[key + '-observation']);
+    const {rows,points,fits} = timings[key];
+    write('有效試次 ' + points.length + ' 次／至少 ' + minimumTimingTrials + ' 次',27);
+    write('測量原始數據　時間 t（秒）　下落距離 s（公尺）',29,true);
+    let hasEntries = false;
+    rows.forEach(([t,distance,note,excluded],i) => {
+      if (!t && !distance && !note && !excluded) return;
+      hasEntries = true;
+      write((i+1) + '　｜　' + (t || '—') + '　｜　' + (distance || '—') + (excluded ? '（已排除）' : ''),27);
+      if (note?.trim()) write(note,27);
+    });
+    if (!hasEntries) write('尚未填寫');
+    const chart = charts[key];
+    figure(chart,chart.width,chart.height);
+    write('橘色：一次函數　藍色：二次函數　綠點：測量值',27);
+    write('皮爾森相關係數 r = ' + number(fits.r));
+    write(describe('linear',fits.linear));
+    write(describe('quadratic',fits.quadratic));
+  }
+  write('兩種碼錶的散佈點比較',29,true);
+  figure(comparisonChart,comparisonChart.width,comparisonChart.height);
+  write('綠色圓點：傳統碼錶　紫色方框：聲學碼錶',27);
+  write('相同高度的計時比較',29,true);
+  const comparisons = compareTimings(timings);
+  if (!comparisons.length) write('尚未有兩組在相同高度的有效紀錄。');
+  comparisons.forEach(line => write(line,27));
+  fields([['model','我選擇的模型（傳統碼錶）'],['acousticModel','我選擇的模型（聲學碼錶）'],...groups['analysis-fields']]);
   section('第三階段｜AI 協作與 g 值實測');
   fields(groups.ai);
   fields(groups.procedure);
